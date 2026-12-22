@@ -127,7 +127,7 @@ ciphertext        n bytes ├ AES-256-GCM, authenticating the 52 header bytes + 
 tag              16 bytes ┘
 ```
 
-The name is authenticated twice, by the cipher and by the signatures, so an object moved to another name doesn't open. A value that was signed is carried as its bytes and never encoded again, so the encoder doesn't need to be deterministic. Unknown fields in a decoded value are ignored.
+The name is authenticated twice, by the cipher and by the signatures, so an object moved to another name doesn't open. The authenticated name is the one inside the vault, without the `<vault ID>/` in front (`log/<device>/<n>/<random>`); the vault is bound by the HKDF salt and the HPKE data. A value that was signed is carried as its bytes and never encoded again, so the encoder doesn't need to be deterministic. Unknown fields in a decoded value are ignored.
 
 Per-object keys mean no AES-GCM nonce is ever used twice under one key, however many objects there are.
 
@@ -179,14 +179,14 @@ A version that fails is ignored and shown as a problem.
 Two devices can change the keyring at once, and some stores can't refuse to create a name that exists. So a version can have more than one valid child. Every device picks the same one, by these rules in order:
 
 1. A child signed by `recovery` wins over children signed by a device.
-2. A child whose signer is removed by any valid child, whether or not that child is out itself, is out. A device that's being removed can't undo its removal with a child of its own. If this leaves no child, the children removed each other's signers: no device follows any of them, sync stops, and the app asks the person to settle it with the recovery code, which writes a child of the same parent that wins by rule 1.
+2. A child whose signer is removed by any other valid child, whether or not that child is out itself, is out. A child that removes its own signer, as in "Starting over as a new device", doesn't put itself out. A device that's being removed can't undo its removal with a child of its own. If this leaves no child, the children removed each other's signers: no device follows any of them, sync stops, and the app asks the person to settle it with the recovery code, which writes a child of the same parent that wins by rule 1.
 3. Of the children left, the one with the lowest ID wins.
 
 A version counts only when it and every version before it won.
 
 **Finality.** When a device follows a version, it writes an acknowledgment, `ack/<device>/<version ID>`, once, and nobody deletes it while the vault is open. A version is final when every device it lists has acknowledged it or one of its descendants, or when one of its descendants is final. Acknowledgments only accumulate, so every device that sees the same ones reaches the same answer, and a version that is final stays final.
 
-- A final version wins over its siblings, before rules 1 to 3. If two siblings are both final, which needs a device to acknowledge both, rules 1 to 3 decide between them.
+- A final version wins over its siblings outright, before rules 1 to 3, even if a sibling that isn't final removes its signer. If several siblings are final, which needs a device to acknowledge more than one, rules 1 to 3 decide among those alone, counting only their removals.
 - A device never leaves a final version. A sibling of a final version is ignored and shown as a problem: some device wrote it late, or the store held it back.
 - A removed device isn't listed in the version that removes it, so it can't hold that version back from becoming final, and through it every version before.
 
@@ -217,7 +217,7 @@ If two devices set up a vault at the same time, there are two vaults. A device t
 - A log's `<random>` is chosen when the log is made and kept with it, so sending it again uses the same name. Two different logs with the same device and number mean that device's database went back. Readers stop reading its logs before that number and wait for the keyring to remove the old ID ("Starting over as a new device").
 - Names use lowercase letters, digits, `-` and `/`, never `.`, because the CloudKit store turns `/` into `.`. A name that doesn't fit is ignored, iCloud Drive's conflict copies among them. `<random>` is a lowercase UUID.
 - An object that opens but fails its check, or is sealed under a key the device doesn't have, isn't applied, and the device shows that sync has a problem. A log that can't be applied stops that device's log there, because later logs build on it.
-- An envelope or read marker that names a keyring version the device can't find means the store is holding the keyring back, or showing devices different forks. The device stops writing and says so.
+- An envelope or read marker that names a keyring version the device can't find means the store is holding the keyring back, or showing devices different forks. The device stops writing and says so. Acknowledgments are the exception: an acknowledgment is sealed under the key of the version its writer follows, which may be newer than the reader's, so a reader tries every vault key it can open in the tree of versions, before it chooses winners, and an acknowledgment it can't open yet waits.
 
 ### Bodies
 
