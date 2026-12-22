@@ -8,6 +8,7 @@ The build and CI setup j23n's Apple apps share: [caniretireyet](https://github.c
 - **`actions/runner-certificates`:** revokes the development certificate a TestFlight job's signing created on its runner.
 - **`actions/select-xcode`:** picks an installed Xcode by version, or fails with a list of what the runner has.
 - **Shared Claude instructions** in `claude/`: the rules every j23n repository's CLAUDE.md imports, and the ones the apps add (below).
+- **The encrypted sync design** in [docs/encrypted-sync.md](docs/encrypted-sync.md): the end-to-end encrypted Automerge sync through iCloud that the apps share, format 1.
 
 ## The build contract
 
