@@ -12,8 +12,8 @@ This is format 1. j23n/people implemented it first, and caniretireyet follows it
 | A recording of the store and a future quantum computer | The same. The key exchange and the signatures are post-quantum, and the ciphers use 256-bit keys. |
 | The store and the recovery code | Everything |
 | An unlocked device in the vault | Everything on it, and everything written while it stays in the vault. It can add and remove devices, or close the vault. It can't change the recovery code, so the person can always take the vault back with it. |
-| A device that was removed | What it already had. It can't read anything sealed after its removal, and nothing it writes after its removal counts. |
-| The pairing code, seen while it's offered | Nothing, unless they can also write to the store. Then their device could ask to join in place of the person's, and the person would see a confirmation number that doesn't match ("Adding a device"). |
+| A device that was removed | What it already had. Once every device has seen the removal, it can't read anything new, and nothing it writes counts. Until then, a device that hasn't seen the removal yet may still pass its edits on. A store that holds the removal back from a device keeps that window open, which shows as the other devices not syncing. |
+| The pairing code, seen while it's offered | Nothing, unless they can also write to the store. Then they can try to put their device in place of the person's, or the person's device in a vault of their own. Either way the two screens show different confirmation numbers, unless the attacker guesses right, one chance in a million ("Adding a device"). |
 
 ## Overview
 
@@ -33,7 +33,8 @@ flowchart LR
 - Each device writes its edits to **its own log**, numbered from 1. No other device writes those names.
 - A **snapshot** holds every entity, so a new device starts from it and old logs can be deleted.
 - Each device's **read marker** says how far it has read every log and which keyring version it follows, so nothing is deleted before everyone has it.
-- The **keyring** lists the devices and holds the vault key, sealed to each device. Each version is signed by a device of the version before.
+- The **keyring** lists the devices and holds the vault key, sealed to each device. Each version is signed by a device of the version before. Each device acknowledges each version it follows, so that versions become final.
+- All of a vault's objects are named under its vault ID, so two vaults never mix.
 
 ## Data model
 
@@ -97,11 +98,11 @@ No cryptography is written here. Everything comes from Apple's CryptoKit, or [sw
 | Vault key | 32 random bytes. A new one replaces it whenever a keyring version removes a device, changes the recovery code, or applies a change again after a fork. Its key ID is the first 8 bytes of `HKDF-SHA256(vault key, salt: vault ID, info: "j23n-sync/1/key-id")`. | In the keyring, sealed to each device and to the recovery key. Earlier vault keys are sealed under the current one. |
 | Object key | 32 random bytes per object, for AES-256-GCM. Wrapped with AES-KW (RFC 3394) under `HKDF-SHA256(vault key, salt: vault ID, info: "j23n-sync/1/wrap")`. | In the object's header |
 | Device keys | X-Wing (ML-KEM-768 with X25519) for receiving the vault key with HPKE, and ML-DSA-65 and P-256 for signing. A signature counts only if both verify, so a forger has to break both. | Signing keys in the Secure Enclave where there is one. The X-Wing seed and any software signing key in the Keychain, `AfterFirstUnlockThisDeviceOnly`, not synchronized. |
-| Recovery key | The same three kinds of key, derived from the recovery code: `HKDF-SHA256(code, salt: app ID, info: "j23n-sync/1/recovery/<part>")`, where the part is `x-wing`, `ml-dsa`, or `p256/<attempt>` with attempts from 0 until the bytes make a valid P-256 key. | Nowhere. The person keeps the code. |
+| Recovery key | The same three kinds of key, derived from the recovery code: `HKDF-SHA256(code, salt: app ID, info: "j23n-sync/1/recovery/<part>")`, where the part is `x-wing`, `ml-dsa`, or `p256/<attempt>` with attempts from 0 until the bytes make a valid P-256 key. Each output is 32 bytes: the X-Wing seed, the ML-DSA-65 seed, and the P-256 private key. | Nowhere. The person keeps the code. |
 | Pairing key | `HKDF-SHA256(code, salt: app ID, info: "j23n-sync/1/pair/<purpose>")` | Nowhere. The code lives ten minutes. |
 | Local key | Encrypts the device's own copy, where the app encrypts it itself (people's SQLCipher database) | Keychain, like the device keys |
 
-HPKE uses the ciphersuite `XWingMLKEM768X25519_SHA256_AES_GCM_256`, with info `"j23n-sync/1/vault-key"` and the authenticated data `<vault ID>|<recipient>|<key ID in hex>`.
+The **app ID** in salts and in the QR code is the app's bundle ID, the keyring's `app`. HPKE uses the ciphersuite `XWingMLKEM768X25519_SHA256_AES_GCM_256`, with info `"j23n-sync/1/vault-key"` and the authenticated data `<vault ID>|<recipient>|<key ID in hex>`.
 
 **Codes.** Both codes use the 32 characters `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, which are hard to mistake for each other. Spaces and dashes are ignored and lowercase is accepted. A code goes into HKDF as its characters, uppercase, without spaces, in UTF-8.
 
@@ -154,21 +155,22 @@ Payload { format, app, vault, version, parent, createdAt, closed?,
 - `format` is the protocol version ("Format versions"). `app` is the app's bundle ID. `vault` is a lowercase UUID, made once.
 - `parent` is the parent version's ID, empty in version 1.
 - `vaultKeys` holds the current vault key sealed to each device and to `recovery`. `earlier` holds every older vault key the signer knows of, losing siblings' included, sealed under the current one with the name `earlier/<key ID in hex>`.
-- `details` holds the devices' names, sealed under the name `details/<version>`, because the store has no need for them.
+- `details` holds the devices' names, sealed under the name `details/<version number>`, because the store has no need for them.
 - `roles` names the device that writes an app stream, such as people's `importer`.
 - `recoveryProof` is a signature by the recovery key named in the payload. It's on version 1 and on every version that changes `recovery`, so a recovery code can tell the real vault from one the store made up.
-- `closed` is set on the last version of a vault that was replaced ("Losing the recovery code").
+- `closed` is set on the last version of a vault that was replaced ("Losing the recovery code"). A closed version changes nothing else.
 
 ### Checking a version
 
 A version C is a valid child of version P when:
 
-1. `C.vault` and `C.app` are P's, `C.format` is P's or higher, `C.version` is `P.version + 1`, `C.parent` is P's ID, and P isn't closed.
+1. `C.vault` and `C.app` are P's, `C.format` is P's or higher, `C.version` is `P.version + 1`, and `C.parent` is P's ID. If P is closed, C is signed by `recovery`, which reopens the vault.
 2. Its signer is a device in `P.devices` or `recovery`, and both signatures verify with that signer's keys in P.
 3. `C.removed` contains `P.removed`, and no ID in `C.removed` is in `C.devices`. Device IDs are unique lowercase UUIDs.
 4. A device that C removes has no role in C.
 5. If C removes a device or changes `recovery`, its key ID is new.
 6. If C changes `recovery`, it is signed by `recovery` (P's), and its `recoveryProof` verifies with the new recovery key.
+7. If C is closed, its `devices`, `removed`, `roles`, `recovery` and key are P's.
 
 A version that fails is ignored and shown as a problem.
 
@@ -177,12 +179,18 @@ A version that fails is ignored and shown as a problem.
 Two devices can change the keyring at once, and some stores can't refuse to create a name that exists. So a version can have more than one valid child. Every device picks the same one, by these rules in order:
 
 1. A child signed by `recovery` wins over children signed by a device.
-2. A child whose signer another child removes is out. A device that's being removed can't undo its removal with a child of its own. If this leaves no child, the children removed each other's signers: no device follows any of them, sync stops, and the app asks the person to settle it with the recovery code, which writes a child of the same parent that wins by rule 1.
+2. A child whose signer is removed by any valid child, whether or not that child is out itself, is out. A device that's being removed can't undo its removal with a child of its own. If this leaves no child, the children removed each other's signers: no device follows any of them, sync stops, and the app asks the person to settle it with the recovery code, which writes a child of the same parent that wins by rule 1.
 3. Of the children left, the one with the lowest ID wins.
 
 A version counts only when it and every version before it won.
 
-**Finality.** A version is final once every device it lists has written a read marker naming it or a later version on its chain. A device never leaves a final version. A child of a final version's parent that turns up later, other than the final version, is ignored and shown as a problem: some device wrote it late, or the store held it back. So a stolen device can't undo its removal later, and a late sibling can't undo a recovery.
+**Finality.** When a device follows a version, it writes an acknowledgment, `ack/<device>/<version ID>`, once, and nobody deletes it while the vault is open. A version is final when every device it lists has acknowledged it or one of its descendants, or when one of its descendants is final. Acknowledgments only accumulate, so every device that sees the same ones reaches the same answer, and a version that is final stays final.
+
+- A final version wins over its siblings, before rules 1 to 3. If two siblings are both final, which needs a device to acknowledge both, rules 1 to 3 decide between them.
+- A device never leaves a final version. A sibling of a final version is ignored and shown as a problem: some device wrote it late, or the store held it back.
+- A removed device isn't listed in the version that removes it, so it can't hold that version back from becoming final, and through it every version before.
+
+So a stolen device can't undo its removal later, at any depth, and a late sibling can't undo a recovery. Until a version is final, a store that holds acknowledgments back from some devices can keep them on different siblings for a while. They converge once the acknowledgments arrive.
 
 **After losing.** A device whose version lost writes its change again on top of the winner, with a new vault key, and puts its losing version's key in `earlier`. It never reuses the losing key, because the winner may have removed a device that the losing version still sealed it to. Devices keep the vault keys of losing versions that they can open, for reading the objects sealed with them.
 
@@ -190,20 +198,23 @@ A device that the winner removes, but that could open a losing sibling's key, ma
 
 ### Two vaults
 
-If two devices set up a vault at the same time, there are two versions 1, of different vaults. A device that just set one up lists `keys/` again a minute later. If another valid version 1 for the same app exists, the one with the lowest ID wins. The loser's device throws its vault away, tells the person that the recovery code it showed is void, and joins the winner by pairing. A device that already follows a vault never switches to another one, so this can't be used to move devices away later.
+If two devices set up a vault at the same time, there are two vaults. A device that just set one up lists the store again a minute later, and again whenever it syncs during the first day. If another vault for the same app exists that isn't closed, it asks the person whether another of their devices is setting up sync. Only if they say yes, and only if the other vault's version 1 has the lower ID, does it give up its own vault: it tells the person that the recovery code it showed is void, and joins the other vault by pairing, carrying its edits along as "Starting over" steps 1 and 4 do. A device that already follows a vault never switches to another one by itself, so the store can't move devices away by making up a vault.
 
 ## Objects in the store
 
 | Name | Holds | Counts only when signed by |
 | --- | --- | --- |
 | `keys/<version>/<ID>` | A keyring version | See "Checking a version" |
-| `log/<device>/<n>` | Edits made on one device, numbered from 1 with no gaps | That device, while it's current. Once it's removed, its logs aren't read any more ("Removing a device"). |
+| `ack/<device>/<version ID>` | That the device follows that keyring version | That device, listed in that version |
+| `log/<device>/<n>/<random>` | Edits made on one device, numbered from 1 with no gaps | That device, while it's current. A device stops reading a device's logs once it follows a version that removes it ("Removing a device"). |
 | `snap/<random>` | Every entity at one point | A current device |
 | `seen/<device>/<n>` | How far that device has read | That device, while it's current |
-| `pair/<place>/request`, `pair/<place>/reply` | The two messages that add a device | Nobody: they're protected with the pairing code |
+| `pair/<place>/<commit, offer, request or reply>` | The messages that add a device | Nobody: they're protected with the pairing code |
 | `<stream>/<random>`, `<stream>-index/<n>` | An app stream, such as people's `hist/` and `index/` | The device the stream's role names |
 
+- Every name above follows `<vault ID>/`, so `keys/1/…` is stored as `<vault ID>/keys/1/…`. Pairing messages are the exception: they're named `pair/<place>/…`, outside any vault, because the new device doesn't know the vault yet.
 - An object is never changed, only created or deleted.
+- A log's `<random>` is chosen when the log is made and kept with it, so sending it again uses the same name. Two different logs with the same device and number mean that device's database went back. Readers stop reading its logs before that number and wait for the keyring to remove the old ID ("Starting over as a new device").
 - Names use lowercase letters, digits, `-` and `/`, never `.`, because the CloudKit store turns `/` into `.`. A name that doesn't fit is ignored, iCloud Drive's conflict copies among them. `<random>` is a lowercase UUID.
 - An object that opens but fails its check, or is sealed under a key the device doesn't have, isn't applied, and the device shows that sync has a problem. A log that can't be applied stops that device's log there, because later logs build on it.
 - An envelope or read marker that names a keyring version the device can't find means the store is holding the keyring back, or showing devices different forks. The device stops writing and says so.
@@ -216,24 +227,24 @@ Snapshot { covers: {device: n}, at, entities: [{entity, document, tombstones, ar
 Seen     { applied: {device: n}, keyring, at, formats: [n], app? }
 ```
 
-- `after` is how far the writer had read every other device's log when it wrote this one; it leaves out the writer. A reader applies log `n` of a device only after its log `n − 1`, and after it has read every other log as far as `after` says, but no further than a removed device's `lastLog`. That way a tombstone never arrives before the edits it names. A reader that can't go on, because a log it needs is gone or belongs to a removed device, applies the snapshots.
+- `after` is how far the writer had read every other device's log when it wrote this one; it leaves out the writer. A reader applies log `n` of a device only after its log `n − 1`, and after it has read every other log as far as `after` says. For a removed device it counts as read up to `lastLog` once it has applied the snapshot written with the removal. That way a tombstone never arrives before the edits it names. A reader that can't go on, because a log it needs is gone or belongs to a removed device, applies the snapshots.
 - `changes` are the bytes of Automerge's `encodeChangesSince` since the last log, or of `save()` after a device sends everything again. Applying the same changes twice changes nothing.
 - A snapshot's `covers` is how far its writer had read every log, its own included. A device that applies it treats those logs as read. `document` is Automerge's `save()`. `arrivals` says, for each tombstone, which log carried it (`{device, number}`), so erasing can tell when everyone has it.
 - A read marker's `applied` includes the writer's own latest log number. `keyring` is the ID of the version the writer follows. `app` is for an app's own needs, such as the index people's history has reached.
 
 ## Syncing
 
-A sync is one pass through these steps. Each step records what it did in the device's own database before the next, so stopping anywhere loses nothing. Objects waiting to go up sit in an outbox, written in the same transaction as the change that made them.
+A sync is one pass through these steps. Each step records what it did in the device's own database before the next, so stopping anywhere loses nothing. Objects waiting to go up sit in an outbox, written in the same transaction as the change that made them. The outbox holds names and plain bodies. A body is signed and sealed only when it's uploaded, with the keyring version the device follows then, so nothing goes up under a key that a removal replaced.
 
-1. **Keyring.** List `keys/`, check new versions, and follow the winners. If this device isn't in the version it follows, it was removed: it stops and says so. If the newest version is older than one this device already has, or the version it follows is gone, the store went backwards: it stops and says so.
-2. **Went back?** The device works out the highest log number of its own that exists anywhere: its own logs in the store that open and verify as signed by it, the `applied` of every read marker, its own included, and the `covers` of every snapshot. If that's higher than the last log its database knows, the database went back, for example to a backup. The device starts over ("Starting over as a new device").
+1. **Keyring.** List `keys/` and `ack/`, check new versions, follow the winners, and acknowledge a version the first time it follows it. If this device isn't in the version it follows, it was removed: it stops and says so. If the newest version is older than one this device already has, or the version it follows is gone, the store went backwards: it stops and says so.
+2. **Went back?** The device works out the highest log number of its own that exists anywhere: its own logs in the store that open and verify as signed by it, the `applied` of every read marker, its own included, and the `covers` of every snapshot. If that's higher than the last log its database knows, or two of its own logs share a number, the database went back, for example to a backup. The device starts over ("Starting over as a new device").
 3. **Upload** the outbox. When the store says an object already exists, the device reads it back. If it opens, verifies as its own, and holds the same body, it was sent just before the app stopped. Otherwise the store holds something else under that name: the device stops and says so.
 4. **Snapshots**, on a device that has read nothing yet, or when a log it needs is gone: apply every snapshot from a current device.
 5. **Logs.** Apply other devices' logs in order, as "Bodies" says.
-6. **Removed devices.** If this device read more of a removed device's log than its `lastLog`, it puts every entity in its outbox and sets that device back to `lastLog`. What it had read reaches the others as its own edits.
+6. **Removed devices.** Logs of a device that the followed version removes aren't read any more. If this device had already read more of one than its `lastLog`, before it saw the removal, it puts every entity in its outbox and sets that device back to `lastLog`. What it had read reaches the others as its own edits; this is the window in "What it protects".
 7. **Write a log** from the outbox, in parts of about 1 MB.
 8. **App streams.**
-9. **Read marker.** Write `seen/<this device>/<n>` when what it has read or the keyring version it follows changed, then delete its older markers.
+9. **Read marker.** Write `seen/<this device>/<n>` when what it has read or the keyring version it follows changed, then delete its older markers. When another current device's newest marker is more than 14 days old, show that it hasn't synced since then.
 10. **Clean up.** Erase entities as "Erasing" says. Write a snapshot when 64 logs aren't covered by one, when this device first saw the newest snapshot 30 days ago and something isn't covered, or after erasing. Read it back before deleting older snapshots that it covers. Delete logs that the newest snapshot covers and that every current device has read, every log of a removed device once the newest snapshot covers its `lastLog`, and removed devices' read markers.
 
 The newest snapshot is the one whose `covers` adds up to the most, then the one with the lowest name.
@@ -245,24 +256,28 @@ The store's listing may be incomplete for a while, as iCloud Drive's is on a new
 A device whose database went back may have made edits since then with Automerge change numbers it had already used, so it can't go on under its own ID.
 
 1. It notes the current values of every entity it changed since its last log, and throws its documents away.
-2. It reads everything again: the snapshots, then every log, its own old ones included, which verify under its keys.
-3. If it is still in the vault, it writes a keyring version, signed with its old keys, that removes its old ID with `lastLog` set to the highest of its own logs, and adds it under a new device ID with new keys. Otherwise it pairs again.
+2. It reads everything again: the snapshots, then every log, its own old ones included up to the `lastLog` of step 3, which verify under its keys.
+3. If it is still in the vault, it writes a keyring version, signed with its old keys, that removes its old ID and adds it under a new device ID with new keys, moving its roles to the new ID. `lastLog` is the highest of its own logs, or, if two of its logs share a number, the number before the first such pair. Otherwise it pairs again.
 4. It writes the values from step 1 again as edits under its new ID, puts every entity in its outbox, and writes a snapshot.
 
 A device that joins a vault again after being removed also takes a new device ID, and with it a new actor. While sync is on, an app keeps its sync state out of backups (`isExcludedFromBackup`), so a restored device usually has no state and simply joins again.
 
 ## Adding a device
 
+The two devices talk through four messages at `pair/<place>/`, each sealed with AES-256-GCM under its own pairing key (`commit`, `offer`, `request`, `reply`), authenticating its name. `place` is the first 16 bytes, in lowercase hex, of the pairing key `place`. Each side commits to what it sends before it sees what the other sends, so an attacker who has the code can't try values until the confirmation numbers match.
+
 1. A device in the vault (the **offering device**) shows a pairing code.
-2. The new device makes its keys and a new device ID. It writes `pair/<place>/request`: its ID, public keys, name and kind, sealed with AES-256-GCM under the pairing key `request`, authenticating the name. `place` is the first 16 bytes, in lowercase hex, of the pairing key `place`.
-3. The offering device opens the request and checks that the device ID is a lowercase UUID that isn't in `devices` or `removed`. If it sees more than one request at that place, it refuses them all and the person starts again.
-4. Both devices show a **confirmation number**: six digits, the first 4 bytes of `SHA-256("j23n-sync/1/pair/confirm" + the sealed request)` as a big-endian number, mod 1,000,000. The person checks that they match and approves the device by its name, with Touch ID or Face ID.
-5. The offering device writes a keyring version that adds the device. Then it writes `pair/<place>/reply`, sealed under the pairing key `reply`, holding that version's number and ID and the new device's public keys. It deletes the request.
-6. The new device checks that the reply names its own keys, then fetches the version with that ID. It trusts that version and its parent. If a sibling wins instead, it follows the winner and waits for a version that lists it, which the offering device writes when it applies its change again. Then it deletes the reply and syncs.
+2. The new device makes its keys, a new device ID and a random 32-byte nonce. It builds its request (ID, public keys, name, kind, nonce) but doesn't send it yet. It writes `commit`: the SHA-256 of the request's encoded bytes.
+3. The offering device, once it sees `commit`, writes `offer`: the vault ID, the ID of the keyring version it follows, and its own random 32-byte nonce.
+4. The new device, once it sees `offer`, writes `request`.
+5. The offering device checks that the request hashes to `commit`, and that the device ID is a lowercase UUID that isn't in `devices` or `removed`.
+6. Both devices show a **confirmation number**: six digits, the first 4 bytes of `SHA-256("j23n-sync/1/pair/confirm\0" + offer bytes + request bytes)`, over the encoded bytes as sent, before sealing, as a big-endian number, mod 1,000,000. The person checks that they match and approves the device by its name, with Touch ID or Face ID.
+7. The offering device writes a keyring version that adds the device, then `reply`, holding that version's number and ID and the new device's public keys. It deletes the other messages.
+8. The new device checks that the reply names its own keys, and that the version is in the offer's vault and descends from the offer's version, checking each version on the way. It follows the winner from there and waits for a version that lists it; if the offering device's version lost a fork, it writes its change again. Then the new device deletes the reply and syncs.
 
-The code never goes through the store. With 100 bits, the store can't work out the code from the place name within the ten minutes. Someone who works it out later finds public keys and a device name.
+The code never goes through the store. With 100 bits, the store can't work out the code from the place name within the ten minutes, and someone who works it out later finds public keys and a device name.
 
-Someone who has seen the code and can also write to the store could put in their own request. If the person's own device's request is also there, the offering device refuses both. If they replace it, the confirmation numbers differ, unless they generate keys until the number matches: a million tries on average, which takes minutes. So comparing the numbers stops a casual attacker, not a determined one with access to the store ("Open questions").
+Someone who has seen the code and can also write to the store can replace any message. They must commit to their request before they see the offering device's nonce, and pick their offer before they see the new device's request, so they can't steer either number. The numbers on the two screens then match by chance only, one time in a million.
 
 ## Removing a device
 
@@ -270,7 +285,7 @@ Someone who has seen the code and can also write to the store could put in their
 2. It writes a keyring version that moves the device to `removed`, with `lastLog` set to the last of its logs that this device has read, and a new vault key.
 3. It writes a new snapshot. Its `covers` includes the removed device's logs up to `lastLog`, so the other devices get those edits from it, and snapshots from the removed device no longer count.
 
-From then on, no device reads the removed device's logs. On a store that can't refuse to overwrite a name, a removed device could otherwise replace its own old logs that some device hadn't read yet. A device that had read more of them than `lastLog` passes on what it read as its own edits ("Syncing", step 6).
+A device that follows the removal reads none of the removed device's logs any more, and gets its edits up to `lastLog` from that snapshot. Otherwise a removed device could replace its own old logs that some device hadn't read yet. A device that had read more of them than `lastLog` passes on what it read as its own edits ("Syncing", step 6).
 
 Everything written after the removal uses the new vault key, which the removed device never gets. Older objects stay readable to it, because it had a copy of them anyway.
 
@@ -289,7 +304,14 @@ When every device is lost, the recovery code opens the vault.
 
 Needing the current code means a stolen device can't lock the person out. Until the change is final, someone else holding the old code could still race it with a recovery of their own, so check the list of devices afterwards.
 
-**Losing the recovery code.** A lost code can't be replaced in the same vault. A device starts a new vault from its own copy instead: it writes a keyring version with `closed` set, sets up a new vault under a new device ID with a new recovery code, and deletes the old vault's objects. The other devices see that their vault closed and join the new one by pairing.
+**Losing the recovery code.** A lost code can't be replaced in the same vault. A device starts a new vault from its own copy instead, once the person confirms:
+
+1. It syncs, so it has everything the others sent.
+2. It writes a keyring version with `closed` set, and deletes the old vault's objects except its keyring versions and acknowledgments.
+3. It sets up a new vault under a new device ID, with a new recovery code, and writes a snapshot of everything.
+4. The other devices see that their vault closed. Each joins the new one by pairing, carrying its unsent edits along as "Starting over" steps 1 and 4 do.
+
+A stolen device can close the vault too. The recovery code reopens it: a version signed by `recovery` on top of the closed one removes the stolen device, and every device that sees the vault reopen puts every entity in its outbox, which fills the store again.
 
 ## App streams
 
@@ -333,11 +355,14 @@ Snapshot      { covers: {string: integer}, at: date,
                 entities: [{entity: string, document: data, tombstones: [Tombstone],
                             arrivals: [{device: string, number: integer}]}] }
 Seen          { applied: {string: integer}, keyring: data, at: date, formats: [integer], app?: data }
-PairRequest   { device: Device, details: Details }
+Ack           { version: integer, id: data }
+PairCommit    { hash: data }
+PairOffer     { vault: string, keyring: data, nonce: data }
+PairRequest   { device: Device, details: Details, nonce: data }
 PairReply     { version: integer, id: data, requester: PublicKeys }
 ```
 
-- **Keys:** `agreement` is X-Wing's raw public key, `mldsa` ML-DSA-65's raw public key, and `p256` the uncompressed X9.63 point (65 bytes).
+- **Keys:** `agreement` is X-Wing's raw public key, `mldsa` ML-DSA-65's raw public key, and `p256` the uncompressed X9.63 point (65 bytes). Private keys made from a seed use the 32-byte seed form (`seedRepresentation`).
 - **Signatures:** `mldsa` is pure ML-DSA-65 with an empty context. `p256` is ECDSA with SHA-256, as raw `r ‖ s` (64 bytes), not DER. `recoveryProof` signs the same bytes as the keyring's own signatures.
 - **Strings:** the vault ID, device IDs and the recipient `recovery` go into HKDF salts, HPKE data and signed messages as UTF-8. Hex is lowercase. The signer and recipient for the recovery key is the literal `recovery`.
 - **Automerge:** `heads` is the document's change hashes, sorted, 32 bytes each, joined.
@@ -357,7 +382,7 @@ public protocol ObjectStore: Sendable {
 | Store | Used by | Notes |
 | --- | --- | --- |
 | CloudKit, the private database, zone `Vault` | people | One record per object, `data` up to 200 KB, an asset above that. `create` fails when the name exists. Listing fetches only record names. Needs the CloudKit service in the app's entitlements. |
-| iCloud Drive, a folder in the app's ubiquity container outside `Documents/` | caniretireyet | `create` can't tell that a name exists. Only keyring versions and pairing messages are written by more than one device, and the rules above handle both. Files are written beside their name and then moved into place. Files may need downloading before they're read. The folder isn't shown in the Files app. |
+| iCloud Drive, a folder in the app's ubiquity container outside `Documents/` | caniretireyet | `create` can't tell that a name exists. Keyring versions are named by their ID, logs carry a random part, and pairing messages are checked by both sides, so an overwrite is either harmless or noticed. Files are written beside their name and then moved into place. Files may need downloading before they're read. The folder isn't shown in the Files app. |
 | A local folder | tests, and trying sync on one Mac | `create` hard-links a finished file into place, so it fails when the name exists. |
 
 Deleted objects may stay with the store for a while; iCloud Drive keeps some for up to 30 days. They're sealed, so this matters only if a vault key leaks later.
@@ -374,7 +399,7 @@ For an app whose data is in iCloud Drive in plain files today, such as caniretir
 
 1. **The person starts it**, on one device, because they have to save the recovery code. Until then nothing changes.
 2. **Read everything first.** The device waits until every plain file is downloaded, then turns each one into entities with IDs derived from the data. Importing the same data twice then changes nothing.
-3. **Set up the vault** (keyring version 1), wait for the check in "Two vaults", and write the first snapshot and read it back.
+3. **Set up the vault** (keyring version 1), write the first snapshot and read it back, and keep the check in "Two vaults" going.
 4. **Leave a marker** in the plain library, such as `MOVED.json`, saying that the library moved and that this app version or a later one is needed. An updated app on another device sees it, stops using the plain files, and offers to join.
 5. **Keep bringing changes in.** Until the plain library is gone, the device that moved it watches the plain files for changes from devices that haven't been updated. It turns the difference between a file and the version of it that it last brought in into its own edits, so fields nobody changed there don't overwrite newer edits in the vault.
 6. **Remove the plain files** once the person agrees, when every device they use has joined. Tell them that iCloud Drive may keep deleted files in Recently Deleted for 30 days.
@@ -388,24 +413,25 @@ For an app whose data is in iCloud Drive in plain files today, such as caniretir
 - An object that was changed, moved to another name, or replaced under its own name isn't applied, and the problem is shown.
 - The store can't add a device of its own, or make up a vault for the recovery code. Re-encoding a keyring version doesn't change which version wins.
 - A removed device reads nothing written afterwards, and nothing it writes afterwards counts: logs, snapshots, read markers, or a late sibling of its removal or of an earlier version.
-- Two keyring versions with the same number: every device picks the same one, a device being removed can't win, devices that removed each other stop until the recovery code settles it, and the loser's change lands on top with a new key.
-- A device restored from an older backup starts over, and none of its edits are lost.
-- A wrong, used or expired pairing code gets nothing, and two requests at one place are both refused.
+- Two keyring versions with the same number: every device picks the same one, a device being removed can't win, devices that removed each other stop until the recovery code settles it, and the loser's change lands on top with a new key. A late sibling of a final version, or of any version before it, is ignored. Three siblings that remove each other in a chain give the same winner everywhere.
+- A device restored from an older backup starts over, and none of its edits are lost, also when the store's listing was incomplete and it wrote a log number a second time.
+- A wrong, used or expired pairing code gets nothing. An attacker who has the code and replaces any pairing message makes the confirmation numbers differ, and can't send the new device to a vault of their own.
+- A vault closed by a device can be reopened with the recovery code.
 - The recovery code restores everything. Changing it needs the current code, and the old code opens nothing written afterwards.
 - A deleted entity is erased everywhere, from the store too, once every device has seen the deletion, and not before.
 - Each genesis change has its fixed hash.
 
 ## Changes from people's first version
 
-people's first implementation (its `docs/sync.md` and `Sources/PeopleKit/Sync`) is the base of this design. Two reviews found these problems, which format 1 fixes. people adopts the format before its first release, so it needs no migration.
+people's first implementation (its `docs/sync.md` and `Sources/PeopleKit/Sync`) is the base of this design. Three reviews found these problems, which format 1 fixes. people adopts the format before its first release, so it needs no migration.
 
 | Problem in the first version | Format 1 |
 | --- | --- |
 | Any object counted when signed by a current **or removed** device, under any vault key it ever had. A removed device could write a snapshot whose `covers` made every device skip another device's logs. | Each kind of object names who may sign it. Nothing a removed device wrote is read after its removal; the snapshot written with the removal carries its edits up to `lastLog`. |
 | A device restored from its own backup kept its keys, wrote log numbers and Automerge changes a second time, and treated the clash as its own earlier upload, so those edits were lost. | A device checks its own log numbers against the store, and starts over under a new ID when its database went back. An existing name is read back before it's taken as the device's own. |
-| A pairing code of 12 characters, 60 bits, could be worked out from the place name within the ten minutes by a store with enough computing, which could then put in its own request. | 20 characters, 100 bits, and a confirmation number. |
+| A pairing code of 12 characters, 60 bits, could be worked out from the place name within the ten minutes by a store with enough computing, which could then put in its own request. Anyone with the code could also write the reply, and send the new device to a vault of their own. | 20 characters, 100 bits, and a commit-then-reveal exchange with a confirmation number that covers the vault, the keyring version and the new device's keys. |
 | The recovery code could never change, so a leaked code worked for good. | It can change, with the current code. |
-| Keyring versions were named `keys/<n>`, which needs a store that refuses to create an existing name, and vault keys were numbered, which two siblings would both use. | Versions named by the hash of their payload, rules for forks with finality, and vault keys named by key ID. |
+| Keyring versions were named `keys/<n>`, which needs a store that refuses to create an existing name, and vault keys were numbered, which two siblings would both use. | Versions named by the hash of their payload, rules for forks, finality from permanent acknowledgments, vault keys named by key ID, and every name under its vault's ID. |
 | The requesting device chose its own ID unchecked, so it could replace another device or call itself `recovery`. | The offering device checks the ID. |
 | An object that failed its check was skipped, and that device's later logs waited for it silently. | Sync shows a problem. |
 | A store holding back a keyring version went unnoticed. | Each envelope and read marker names its writer's keyring version. |
@@ -416,7 +442,6 @@ people's first implementation (its `docs/sync.md` and `Sources/PeopleKit/Sync`) 
 ## Open questions
 
 - **A shared package.** Two apps implementing the same cryptography twice is twice the risk. Once caniretireyet's version works, move the parts every app needs into one Swift package, such as j23n/synckit: sealing, the keyring, pairing, recovery, logs, snapshots, read markers, and the CloudKit and iCloud Drive stores.
-- **Pairing against an attacker who has the code and the store.** A commit-then-reveal exchange would make the confirmation number impossible to match by trying keys: the new device first sends a hash of its request, the offering device answers with a random value, and the number covers both. It costs one more round trip.
 - **Large snapshots.** A snapshot is one object. If an app's grows past about 50 MB, split it into parts with a manifest, in a new format version.
 - **To check:** that automerge-swift builds a genesis change byte for byte the same on every platform and version (the fixed-hash test catches it), and what Automerge does with two different changes from one actor with the same sequence number. "Starting over" assumes it refuses them.
 - **An outside review**, before anyone but the author relies on it.
