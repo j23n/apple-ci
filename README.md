@@ -1,6 +1,6 @@
 # apple-ci
 
-The build and CI setup j23n's Apple apps share: [caniretireyet](https://github.com/j23n/caniretireyet), [maestro](https://github.com/j23n/maestro), [makeitrain](https://github.com/j23n/makeitrain) and [omnomnom](https://github.com/j23n/omnomnom). It holds:
+The build and CI setup j23n's Apple apps share: [caniretireyet](https://github.com/j23n/caniretireyet), [dmp](https://github.com/j23n/dmp), [localgallery](https://github.com/j23n/localgallery), [maestro](https://github.com/j23n/maestro), [makeitrain](https://github.com/j23n/makeitrain), [omnomnom](https://github.com/j23n/omnomnom) and [people](https://github.com/j23n/people). It holds:
 
 - **The build contract:** every app is an XcodeGen project with a Makefile that has the same targets (below).
 - **`make/apple.mk`:** the rules the Makefiles share, which each app keeps a copy of.

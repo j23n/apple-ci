@@ -1,6 +1,6 @@
 # j23n apps: shared rules
 
-These rules hold in j23n's Apple apps: caniretireyet, maestro, makeitrain and omnomnom. They come from j23n/apple-ci (`claude/apps.md`), and each app keeps a copy in `.apple-ci/claude/` that `make update-apple-ci` refreshes. Don't edit the copy. Where the app's own CLAUDE.md disagrees with this file, the app's file wins.
+These rules hold in j23n's Apple apps: caniretireyet, dmp, localgallery, maestro, makeitrain, omnomnom and people. They come from j23n/apple-ci (`claude/apps.md`), and each app keeps a copy in `.apple-ci/claude/` that `make update-apple-ci` refreshes. Don't edit the copy. Where the app's own CLAUDE.md disagrees with this file, the app's file wins.
 
 ## Build and CI
 
