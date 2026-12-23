@@ -19,8 +19,8 @@ These rules hold in j23n's Apple apps: caniretireyet, maestro, makeitrain and om
 - No force unwraps outside tests.
 - Don't add third-party dependencies beyond the ones the app's CLAUDE.md names. FeedbackKit is j23n's own.
 - Don't add new compiler warnings.
-- State lives in `@Observable` stores on the main actor, which views get through `@Environment`. Don't use `ObservableObject`.
-- Log through `os.Logger`, with a category for each part of the app. Never use `print`, and never log a person's data in the clear.
+- State lives in `@Observable` stores on the main actor. Views get them through `@Environment`. Don't use `ObservableObject`.
+- In the app, log through `os.Logger`, with a category for each part of it, and never use `print` there. Never log a person's data in the clear.
 - A type gets its folders, its clock and its `UserDefaults` passed in, so a test never touches the real ones.
 
 ## Signing
@@ -35,8 +35,9 @@ When something can't build without signing, stop and ask.
 
 ## In-app feedback (FeedbackKit)
 
+- Not every app has FeedbackKit; the app's `project.yml` says.
 - [FeedbackKit](https://github.com/j23n/feedbackkit) is compiled in only in Debug builds, behind the `FEEDBACK` compilation condition. Keep every use of it inside `#if FEEDBACK`. A release build never creates the feedback center and never sends anything.
-- Not every app has FeedbackKit; the app's `project.yml` says. The apps that do pin the same revision. Change it in all of them together.
+- The apps that have it pin the same revision. Change it in all of them together.
 - Feedback screenshots carry no personal data. Every window's root view applies `.feedbackRedaction(…)`, and a new window needs it too. A view that shows the user's own data gets the redaction the app's CLAUDE.md describes.
 
 ## Issues from feedback
