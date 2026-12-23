@@ -5,6 +5,7 @@
 #   … | sh -s -- apps        in an app, which also gets apps.md (make update-apple-ci runs this)
 #   … | sh -s -- apps synckit   once, in an app that uses SyncKit, which also gets synckit.md;
 #                            from then on every update refreshes that copy too
+#   … | sh -s -- synckit     in an app on SyncKit without apple.mk: synckit.md, but not apps.md
 #   … | sh -s -- --check     says which copies differ from apple-ci's, and exits 1 if any do
 # APPLE_CI_RAW changes where the files come from (the self-test uses a file:// URL).
 set -eu

@@ -117,10 +117,19 @@ jobs:
           test ! -e .apple-ci/claude/synckit.md
           sh "$repo/claude/update.sh" apps synckit
           cmp "$repo/claude/synckit.md" .apple-ci/claude/synckit.md
+          sh "$repo/claude/update.sh" --check
           echo "An edit" >> .apple-ci/claude/synckit.md
           if sh "$repo/claude/update.sh" --check; then echo "--check missed the edit to synckit.md"; exit 1; fi
           sh "$repo/claude/update.sh" apps
           cmp "$repo/claude/synckit.md" .apple-ci/claude/synckit.md
+          # An app on SyncKit without apple.mk gets synckit.md and no apps.md.
+          mkdir "$RUNNER_TEMP/other" && cd "$RUNNER_TEMP/other"
+          sh "$repo/claude/update.sh" synckit
+          cmp "$repo/claude/synckit.md" .apple-ci/claude/synckit.md
+          cmp "$repo/claude/j23n.md" .apple-ci/claude/j23n.md
+          test ! -e .apple-ci/claude/apps.md
+          sh "$repo/claude/update.sh" --check
+          if sh "$repo/claude/update.sh" unknown; then echo "An unknown argument passed"; exit 1; fi
 
   apple-mk:
     name: Fixture's apple.mk is current

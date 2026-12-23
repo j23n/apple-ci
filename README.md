@@ -182,7 +182,7 @@ Every j23n repository's CLAUDE.md starts with the same shared rules, and the app
 | File here | Copy in each repository | What it holds |
 | --- | --- | --- |
 | `claude/j23n.md` | `.apple-ci/claude/j23n.md` | Every repository: language (US English), commits, branches, issues, pull requests, secrets |
-| `claude/apps.md` | `.apple-ci/claude/apps.md` (apps only) | The apps: `make` and CI, the generated project, Swift, signing, FeedbackKit, issues from feedback, Claude on GitHub |
+| `claude/apps.md` | `.apple-ci/claude/apps.md` (apps with `apple.mk` only) | The apps: `make` and CI, the generated project, Swift, signing, FeedbackKit, issues from feedback, Claude on GitHub |
 | `claude/synckit.md` | `.apple-ci/claude/synckit.md` (apps on SyncKit only) | The apps that sync with [SyncKit](https://github.com/j23n/synckit): the pin, how data is laid out, syncing, keys and stores |
 | `claude/pull_request_template.md` | `.github/pull_request_template.md` | The pull request description's three sections |
 
@@ -190,5 +190,6 @@ CLAUDE.md can only import files inside its repository, and Claude on GitHub and 
 
 - **In an app:** `make update-apple-ci` refreshes `apple.mk` and the Claude files, `apps.md` included.
 - **In an app on SyncKit:** run `curl -fsSL https://raw.githubusercontent.com/j23n/apple-ci/main/claude/update.sh | sh -s -- apps synckit` once, and add `@.apple-ci/claude/synckit.md` to its CLAUDE.md after the other two. From then on `make update-apple-ci` refreshes that copy too.
+- **In an app on SyncKit without `apple.mk`** (localgallery, localmusic, people): run `… | sh -s -- synckit`, which copies `j23n.md`, the pull request template and `synckit.md`, but not `apps.md`. Import both files in its CLAUDE.md; from a CLAUDE.md in `.claude/`, the path is `@../.apple-ci/claude/synckit.md`. Run the same line again to refresh the copies.
 - **In any other repository** (feedback, feedbackkit): run `curl -fsSL https://raw.githubusercontent.com/j23n/apple-ci/main/claude/update.sh | sh`.
 - **Checking:** `… | sh -s -- --check` says which copies differ from apple-ci's. The Linux workflow runs it and warns.
