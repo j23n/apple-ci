@@ -112,6 +112,15 @@ jobs:
           sh "$repo/claude/update.sh" --check
           echo "An edit" >> .apple-ci/claude/apps.md
           if sh "$repo/claude/update.sh" --check; then echo "--check missed the edit"; exit 1; fi
+          # An app on SyncKit asks for synckit.md once, and every later update keeps it current.
+          sh "$repo/claude/update.sh" apps
+          test ! -e .apple-ci/claude/synckit.md
+          sh "$repo/claude/update.sh" apps synckit
+          cmp "$repo/claude/synckit.md" .apple-ci/claude/synckit.md
+          echo "An edit" >> .apple-ci/claude/synckit.md
+          if sh "$repo/claude/update.sh" --check; then echo "--check missed the edit to synckit.md"; exit 1; fi
+          sh "$repo/claude/update.sh" apps
+          cmp "$repo/claude/synckit.md" .apple-ci/claude/synckit.md
 
   apple-mk:
     name: Fixture's apple.mk is current
