@@ -9,14 +9,37 @@ The build and CI setup j23n's Apple apps share: [caniretireyet](https://github.c
 - **`actions/select-xcode`:** picks an installed Xcode by version, or fails with a list of what the runner has.
 - **Shared Claude instructions** in `claude/`: the rules every j23n repository's CLAUDE.md imports, and the ones the apps add (below).
 
+## Getting an app
+
+Every app is built the same way, after a fresh clone and after every pull:
+
+```sh
+git pull
+xcodegen
+open *.xcodeproj
+```
+
+Then build in Xcode. That gives the whole app, with everything it needs to be used. No `make` target or script comes first: `make` is for tests, checks and development.
+
+**Once per Mac:** Xcode, `brew install xcodegen`, and `export J23N_TEAM=<your team ID>` in your shell's profile ("Signing" below).
+
+What an app does to keep it that way:
+
+- **`project.yml` is at the repository's root,** and a plain `xcodegen` there writes the project.
+- **What the app bundles is in git,** or a build phase in `project.yml` makes it. That phase brings it up to date on every build, not only when it's missing, so a pull reaches the app. It's quick when nothing changed, and it needs nothing that Xcode doesn't bring.
+- **A build phase never leaves the app without its content quietly.** When it can't make the content, it fails and says why. When it can't update it, such as offline, it keeps what's there and warns.
+- **A build from Xcode has the real content,** not a sample. CI and `make` may ask for a smaller one.
+- **The defaults in git are the real app's:** its bundle ID, its iCloud container and its entitlements. Only the team comes from outside.
+- **The app's README shows these three commands** as the way to build it.
+
 ## The build contract
 
-- **The project is generated.** The Xcode project comes from an XcodeGen spec, `project.yml` at the repository's root, so `xcodegen` there (or `make project`) writes it, next to the spec; it's gitignored. Build settings live in the spec or in its `.xcconfig` files, and sources are synchronized folders.
-- **`make` is the interface.** Contributors, agents and CI run the same commands, so CI is a `make` call:
+- **The project is generated.** The Xcode project comes from an XcodeGen spec, `project.yml` at the repository's root, so `xcodegen` there (or `make project`) writes it, next to the spec; it's gitignored. Build settings live in the spec or in its `.xcconfig` files. The project lists every file, so run `xcodegen` again after a file comes or goes.
+- **`make` is the interface for everything but getting the app.** Contributors, agents and CI test and check with the same commands, so CI is a `make` call:
 
 | Target | What it does | Where |
 | --- | --- | --- |
-| `make bootstrap` | First run: the tools (XcodeGen), the project and anything generated the app needs | Mac |
+| `make bootstrap` | A shortcut for the first run: XcodeGen and the project | Mac |
 | `make project` | Generates the Xcode project from the spec when the spec is newer | Mac |
 | `make test` | The fast tests: the Swift packages and the app's tools | Mac and Linux |
 | `make build` | The app for every platform it runs on, unsigned (`build-ios`, `build-mac`) | Mac |
@@ -58,12 +81,18 @@ ci-macos: test build test-app
 
 Your Apple Developer team lives in `Signing.xcconfig` at the app's root. Git ignores it, XcodeGen never writes it, and every configuration of every target includes it last, so pulling, switching branches and regenerating the project all keep your team, and nothing you'd have to revert ever changes.
 
-- **Once per clone:** `make signing TEAM=ABCDE12345`. It writes the team and keeps whatever else the file holds (maestro's signed entitlements, say).
-- **Once per Mac:** put `export J23N_TEAM=ABCDE12345` in your shell's profile. `make project` then writes `Signing.xcconfig` wherever it's missing, in every app.
-- **Never by an agent.** In a Claude Code session (`CLAUDECODE` is set) `make signing` refuses and `make project` doesn't write the file, so an agent never sees your team.
+- **Once per Mac:** put `export J23N_TEAM=ABCDE12345` in your shell's profile. `xcodegen` then writes `Signing.xcconfig` wherever it's missing, in every app. It never changes a file that's there.
+- **How:** `project.yml` runs `make signing-default` before it generates the project:
+
+  ```yaml
+  options:
+    preGenCommand: make --no-print-directory signing-default
+  ```
+- **For one clone only:** `make signing TEAM=ABCDE12345`. It writes the team and keeps whatever else the file holds.
+- **Never by an agent.** In a Claude Code session (`CLAUDECODE` is set) `make signing` refuses and `xcodegen` doesn't write the file, so an agent never sees your team.
 - **Not in Xcode's Signing & Capabilities.** A team picked there goes into the generated project, which the next `xcodegen` replaces.
 - **How an app includes it:** the `.xcconfig` that every configuration uses (the project's, or the target's) ends with `#include? "<path to the root>/Signing.xcconfig"`, and no target in `project.yml` sets `DEVELOPMENT_TEAM` itself, since a target's own setting would win over the file. The `?` makes the file optional: CI and agents have none, and build unsigned. The fixture's `Config/Project.xcconfig` is the example.
-- **Files from before:** an app lists where it used to keep these settings in `SIGNING_OLD`, and `make project` warns while such a file still exists.
+- **Files from before:** an app lists where it used to keep these settings in `SIGNING_OLD`, and `xcodegen` warns while such a file still exists.
 
 ## Build numbers
 
