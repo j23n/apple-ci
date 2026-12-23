@@ -3,6 +3,9 @@
 # them (README.md, "Claude"). Run it from the repository's root:
 #   curl -fsSL https://raw.githubusercontent.com/j23n/apple-ci/main/claude/update.sh | sh
 #   … | sh -s -- apps        in an app, which also gets apps.md (make update-apple-ci runs this)
+#   … | sh -s -- apps synckit   once, in an app that uses SyncKit, which also gets synckit.md;
+#                            from then on every update refreshes that copy too
+#   … | sh -s -- synckit     in an app on SyncKit without apple.mk: synckit.md, but not apps.md
 #   … | sh -s -- --check     says which copies differ from apple-ci's, and exits 1 if any do
 # APPLE_CI_RAW changes where the files come from (the self-test uses a file:// URL).
 set -eu
@@ -10,11 +13,13 @@ set -eu
 raw="${APPLE_CI_RAW:-https://raw.githubusercontent.com/j23n/apple-ci/main}"
 check=false
 apps=false
+synckit=false
 for arg in "$@"; do
   case "$arg" in
     --check) check=true ;;
     apps) apps=true ;;
-    *) echo "usage: update.sh [--check] [apps]" >&2; exit 2 ;;
+    synckit) synckit=true ;;
+    *) echo "usage: update.sh [--check] [apps] [synckit]" >&2; exit 2 ;;
   esac
 done
 
@@ -24,6 +29,11 @@ claude/pull_request_template.md .github/pull_request_template.md"
 if $apps || { $check && [ -f .apple-ci/claude/apps.md ]; }; then
   files="$files
 claude/apps.md .apple-ci/claude/apps.md"
+fi
+# An app that has the SyncKit rules keeps them.
+if $synckit || [ -f .apple-ci/claude/synckit.md ]; then
+  files="$files
+claude/synckit.md .apple-ci/claude/synckit.md"
 fi
 
 stale=0

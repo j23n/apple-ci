@@ -1,6 +1,6 @@
 # apple-ci
 
-The build and CI setup j23n's Apple apps share: [caniretireyet](https://github.com/j23n/caniretireyet), [maestro](https://github.com/j23n/maestro), [makeitrain](https://github.com/j23n/makeitrain) and [omnomnom](https://github.com/j23n/omnomnom). It holds:
+The build and CI setup j23n's Apple apps share: [caniretireyet](https://github.com/j23n/caniretireyet), [dmp](https://github.com/j23n/dmp), [localgallery](https://github.com/j23n/localgallery), [maestro](https://github.com/j23n/maestro), [makeitrain](https://github.com/j23n/makeitrain), [omnomnom](https://github.com/j23n/omnomnom) and [people](https://github.com/j23n/people). It holds:
 
 - **The build contract:** every app is an XcodeGen project with a Makefile that has the same targets (below).
 - **`make/apple.mk`:** the rules the Makefiles share, which each app keeps a copy of.
@@ -182,11 +182,15 @@ Every j23n repository's CLAUDE.md starts with the same shared rules, and the app
 | File here | Copy in each repository | What it holds |
 | --- | --- | --- |
 | `claude/j23n.md` | `.apple-ci/claude/j23n.md` | Every repository: language (US English), commits, branches, issues, pull requests, secrets |
-| `claude/apps.md` | `.apple-ci/claude/apps.md` (apps only) | The apps: `make` and CI, the generated project, Swift, signing, FeedbackKit, issues from feedback, Claude on GitHub |
+| `claude/apps.md` | `.apple-ci/claude/apps.md` (apps with `apple.mk` only) | The apps: `make` and CI, the generated project, Swift, signing, FeedbackKit, issues from feedback, Claude on GitHub |
+| `claude/synckit.md` | `.apple-ci/claude/synckit.md` (apps on SyncKit only) | The apps that sync with [SyncKit](https://github.com/j23n/synckit): the pin, how data is laid out, syncing, keys and stores |
 | `claude/pull_request_template.md` | `.github/pull_request_template.md` | The pull request description's three sections |
 
 CLAUDE.md can only import files inside its repository, and Claude on GitHub and in cloud sessions sees only the checkout, so each repository keeps copies, as it does of `apple.mk`. Don't edit them: change the files here, then refresh the copies.
 
 - **In an app:** `make update-apple-ci` refreshes `apple.mk` and the Claude files, `apps.md` included.
+- **In an app on SyncKit:** run `curl -fsSL https://raw.githubusercontent.com/j23n/apple-ci/main/claude/update.sh | sh -s -- apps synckit` once, and add `@.apple-ci/claude/synckit.md` to its CLAUDE.md after the other two. From then on `make update-apple-ci` refreshes that copy too.
+- **In an app on SyncKit without `apple.mk`:** run `… | sh -s -- synckit`, which copies `j23n.md`, the pull request template and `synckit.md`, but not `apps.md`. Import both files in its CLAUDE.md. Run the same line again to refresh the copies.
+- **A CLAUDE.md in `.claude/`** imports the copies as `@../.apple-ci/claude/…`, because the path starts at the file that imports.
 - **In any other repository** (feedback, feedbackkit): run `curl -fsSL https://raw.githubusercontent.com/j23n/apple-ci/main/claude/update.sh | sh`.
 - **Checking:** `… | sh -s -- --check` says which copies differ from apple-ci's. The Linux workflow runs it and warns.
