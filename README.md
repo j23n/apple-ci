@@ -190,6 +190,7 @@ CLAUDE.md can only import files inside its repository, and Claude on GitHub and 
 
 - **In an app:** `make update-apple-ci` refreshes `apple.mk` and the Claude files, `apps.md` included.
 - **In an app on SyncKit:** run `curl -fsSL https://raw.githubusercontent.com/j23n/apple-ci/main/claude/update.sh | sh -s -- apps synckit` once, and add `@.apple-ci/claude/synckit.md` to its CLAUDE.md after the other two. From then on `make update-apple-ci` refreshes that copy too.
-- **In an app on SyncKit without `apple.mk`** (localgallery, localmusic, people): run `… | sh -s -- synckit`, which copies `j23n.md`, the pull request template and `synckit.md`, but not `apps.md`. Import both files in its CLAUDE.md; from a CLAUDE.md in `.claude/`, the path is `@../.apple-ci/claude/synckit.md`. Run the same line again to refresh the copies.
+- **In an app on SyncKit without `apple.mk`:** run `… | sh -s -- synckit`, which copies `j23n.md`, the pull request template and `synckit.md`, but not `apps.md`. Import both files in its CLAUDE.md. Run the same line again to refresh the copies.
+- **A CLAUDE.md in `.claude/`** imports the copies as `@../.apple-ci/claude/…`, because the path starts at the file that imports.
 - **In any other repository** (feedback, feedbackkit): run `curl -fsSL https://raw.githubusercontent.com/j23n/apple-ci/main/claude/update.sh | sh`.
 - **Checking:** `… | sh -s -- --check` says which copies differ from apple-ci's. The Linux workflow runs it and warns.
