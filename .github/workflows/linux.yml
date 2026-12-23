@@ -100,7 +100,8 @@ jobs:
             cd "$RUNNER_TEMP"
             curl -fsSL --retry 3 -o swift.tar.gz "$url"
             curl -fsSL --retry 3 -o swift.tar.gz.sig "$url.sig"
-            curl -fsSL --retry 3 https://www.swift.org/keys/all-keys.asc | gpg --batch --quiet --import -
+            # swift.org sends the keys gzipped, whether or not the client asks for it.
+            curl -fsSL --compressed --retry 3 https://www.swift.org/keys/all-keys.asc | gpg --batch --quiet --import -
             gpg --batch --verify swift.tar.gz.sig swift.tar.gz
             mkdir -p "$dir"
             tar -xzf swift.tar.gz -C "$dir" --strip-components=1
