@@ -36,7 +36,7 @@ When something can't build without signing, stop and ask.
 ## In-app feedback (FeedbackKit)
 
 - [FeedbackKit](https://github.com/j23n/feedbackkit) is compiled in only in Debug builds, behind the `FEEDBACK` compilation condition. Keep every use of it inside `#if FEEDBACK`. A release build never creates the feedback center and never sends anything.
-- All four apps pin the same FeedbackKit revision. Change it in all of them together.
+- Not every app has FeedbackKit; the app's `project.yml` says. The apps that do pin the same revision. Change it in all of them together.
 - Feedback screenshots carry no personal data. Every window's root view applies `.feedbackRedaction(…)`, and a new window needs it too. A view that shows the user's own data gets the redaction the app's CLAUDE.md describes.
 
 ## Issues from feedback
