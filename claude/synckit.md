@@ -27,7 +27,7 @@ These rules hold in j23n's apps that keep their data in [SyncKit](https://github
 
 ## Keys and stores
 
-- **Use SyncKit's `KeychainSecretStore` and `CoordinatedFolderAccess`,** not copies of them. Pass `fallsBackToLoginKeychain: true` only in tests and Debug builds.
+- **Use SyncKit's `KeychainSecretStore` and `CoordinatedFolderAccess`,** not copies of them. Keep the `service` name the app's keys are already under, so they are found. Pass `fallsBackToLoginKeychain: true` when the app has a Mac build without a provisioning profile that must work, and then in every build of the app (SyncKit's README, "The Keychain").
 - A `SecretStore` returns `nil` only when a secret isn't there, and throws while the Keychain is locked. Otherwise the device gives up its place in the vault.
 - A `FolderAccess` throws when it can't reach the folder. It never returns an empty list then.
 - The app's acknowledgments show the licenses of SQLCipher (BSD), Automerge (MIT) and Swift Crypto (Apache 2.0).
