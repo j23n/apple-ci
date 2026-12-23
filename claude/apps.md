@@ -19,6 +19,9 @@ These rules hold in j23n's Apple apps: caniretireyet, maestro, makeitrain and om
 - No force unwraps outside tests.
 - Don't add third-party dependencies beyond the ones the app's CLAUDE.md names. FeedbackKit is j23n's own.
 - Don't add new compiler warnings.
+- State lives in `@Observable` stores on the main actor, which views get through `@Environment`. Don't use `ObservableObject`.
+- Log through `os.Logger`, with a category for each part of the app. Never use `print`, and never log a person's data in the clear.
+- A type gets its folders, its clock and its `UserDefaults` passed in, so a test never touches the real ones.
 
 ## Signing
 
