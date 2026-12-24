@@ -170,6 +170,39 @@ jobs:
           if CLAUDECODE=1 make signing TEAM=DDDD444444; then echo "make signing ran in an agent's session"; exit 1; fi
           grep -qx 'DEVELOPMENT_TEAM = CCCC333333' Signing.xcconfig
 
+  getting-an-app:
+    name: xcodegen and a build in Xcode are enough
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: fixture
+    steps:
+      - uses: actions/checkout@v5
+      - run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Without J23N_TEAM, xcodegen writes the project and no team
+        run: |
+          xcodegen
+          test -f Hello.xcodeproj/project.pbxproj
+          test ! -e Signing.xcconfig
+      - name: In an agent's session it writes no team
+        run: |
+          CLAUDECODE=1 J23N_TEAM=EEEE555555 xcodegen
+          test ! -e Signing.xcconfig
+      - name: With J23N_TEAM it writes the team, and Xcode reads it
+        run: |
+          J23N_TEAM=EEEE555555 xcodegen
+          grep -qx 'DEVELOPMENT_TEAM = EEEE555555' Signing.xcconfig
+          xcodebuild -project Hello.xcodeproj -target Hello -showBuildSettings > "$RUNNER_TEMP/settings.txt"
+          grep -q ' DEVELOPMENT_TEAM = EEEE555555' "$RUNNER_TEMP/settings.txt"
+      - name: It never changes a team that's there
+        run: |
+          J23N_TEAM=FFFF666666 xcodegen
+          grep -qx 'DEVELOPMENT_TEAM = EEEE555555' Signing.xcconfig
+      - name: The app builds
+        run: |
+          xcodebuild -quiet -project Hello.xcodeproj -scheme Hello -destination 'platform=macOS' \
+            -derivedDataPath .build/DerivedData build CODE_SIGNING_ALLOWED=NO
+
   testflight:
     name: make testflight refuses without a key, and archives then uploads
     runs-on: ubuntu-latest

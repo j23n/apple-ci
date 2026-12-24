@@ -4,6 +4,8 @@ name: Hello
 
 options:
   bundleIdPrefix: com.example
+  # Your team, when this clone has none yet (README.md, "Signing").
+  preGenCommand: make --no-print-directory signing-default
   deploymentTarget:
     iOS: "17.0"
     macOS: "14.0"
