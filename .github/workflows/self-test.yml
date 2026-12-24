@@ -203,6 +203,29 @@ jobs:
           xcodebuild -quiet -project Hello.xcodeproj -scheme Hello -destination 'platform=macOS' \
             -derivedDataPath .build/DerivedData build CODE_SIGNING_ALLOWED=NO
 
+  signing-default:
+    name: make project sets the team once, with a preGenCommand or without
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fixture
+    steps:
+      - uses: actions/checkout@v5
+      # A stand-in for XcodeGen, which runs the spec's preGenCommand and writes the project.
+      - name: The old signing file's warning shows once each way
+        run: |
+          printf '%s\n' '#!/bin/bash' 'cmd=$(sed -n "s/^ *preGenCommand: //p" project.yml)' 'eval "$cmd"' \
+            'mkdir -p Hello.xcodeproj; touch Hello.xcodeproj/project.pbxproj' > "$RUNNER_TEMP/xcodegen"
+          chmod +x "$RUNNER_TEMP/xcodegen"
+          touch Old.xcconfig
+          for spec in with without; do
+            [ "$spec" = with ] || sed -i '/preGenCommand/d' project.yml
+            rm -rf Hello.xcodeproj Signing.xcconfig
+            SIGNING_OLD=Old.xcconfig J23N_TEAM=GGGG777777 make project XCODEGEN="$RUNNER_TEMP/xcodegen" | tee "$RUNNER_TEMP/$spec.txt"
+            test "$(grep -c '^warning: Old.xcconfig' "$RUNNER_TEMP/$spec.txt")" = 1
+            grep -qx 'DEVELOPMENT_TEAM = GGGG777777' Signing.xcconfig
+          done
+
   testflight:
     name: make testflight refuses without a key, and archives then uploads
     runs-on: ubuntu-latest
